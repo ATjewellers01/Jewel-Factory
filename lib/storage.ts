@@ -45,7 +45,7 @@ export function getPublicBaseUrl(): string {
   return storageConfig().publicBaseUrl;
 }
 
-export function manufacturerFolder(manufacturerId: string, bucket: 'catalog' | 'tryon'): string {
+export function manufacturerFolder(manufacturerId: string, bucket: 'catalog' | 'tryon' | 'raw'): string {
   return `jewelfactory/manufacturer/${manufacturerId}/${bucket}`;
 }
 

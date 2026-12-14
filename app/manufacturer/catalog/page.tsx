@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, Loader2, Package, Sparkles, Check, CheckSquare, Square, FileDown, PencilLine, X } from 'lucide-react';
+import { Plus, Loader2, Package, Upload, Sparkles, Check, CheckSquare, Square, FileDown, PencilLine, X } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -378,6 +378,11 @@ export default function ManufacturerCatalogPage() {
               <PencilLine className="mr-1.5 h-4 w-4" /> Bulk Edit
             </Button>
           )}
+          <Link href="/manufacturer/catalog/bulk">
+            <Button variant="outline">
+              <Upload className="mr-1.5 h-4 w-4" /> Bulk Upload
+            </Button>
+          </Link>
           <Link href="/manufacturer/catalog/new">
             <Button className="metal-sheen text-[#17120b] font-semibold">
               <Plus className="mr-1.5 h-4 w-4" /> Add Design

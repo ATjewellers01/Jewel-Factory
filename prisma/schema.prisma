@@ -116,6 +116,7 @@ model Manufacturer {
   kioskOrders          KioskOrder[]
   customOrders         CustomDesignOrder[]
   karigars             Karigar[]
+  bulkUploadBatches    BulkUploadBatch[]
   retailerCustomRequests RetailerCustomRequest[]
   taxonomyCategories     ManufacturerCategory[]
   taxonomySubCategories1 ManufacturerSubCategory1[]
@@ -1153,4 +1154,56 @@ model LoginEvent {
   @@index([storeId, createdAt])
   @@index([branchManagerId, createdAt])
   @@map("login_events")
+}
+
+// ── Bulk catalogue upload (2026-12) ───────────────────────────────────────────
+// One batch = one CSV/Excel sheet + its raw photos. Each row is a queue item;
+// a background worker (phase 2) turns QUEUED items into catalogue designs.
+// Postgres is the queue — see docs/BULK_CATALOG_UPLOAD.md.
+enum BulkItemStatus {
+  QUEUED
+  PROCESSING
+  DONE
+  FAILED
+}
+
+model BulkUploadBatch {
+  id             String       @id @default(uuid())
+  manufacturerId String       @map("manufacturer_id")
+  manufacturer   Manufacturer @relation(fields: [manufacturerId], references: [id], onDelete: Cascade)
+  fileName       String?      @map("file_name")
+  totalItems     Int          @map("total_items")
+  // Test mode: the worker skips the AI cleanup step and uses the raw photo as-is.
+  skipAi         Boolean      @default(false) @map("skip_ai")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  items BulkUploadItem[]
+
+  @@index([manufacturerId, createdAt])
+  @@map("bulk_upload_batches")
+}
+
+model BulkUploadItem {
+  id          String          @id @default(uuid())
+  batchId     String          @map("batch_id")
+  batch       BulkUploadBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  rowNumber   Int             @map("row_number")
+  sku         String
+  // Validated design fields from the sheet (see lib/bulk-upload-rows.ts BulkRowValue).
+  data        Json
+  rawImageKey String          @map("raw_image_key")
+  rawImageUrl String          @map("raw_image_url")
+  status      BulkItemStatus  @default(QUEUED)
+  error       String?
+  attempts    Int             @default(0)
+  lockedAt    DateTime?       @map("locked_at")
+  // Plain id, no FK: deleting the design later must not break batch history.
+  productId   String?         @map("product_id")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  @@unique([batchId, sku])
+  @@index([batchId, status])
+  @@index([status, createdAt])
+  @@map("bulk_upload_items")
 }
