@@ -76,5 +76,42 @@ export async function getBulkBatch(manufacturerId: string, id: string) {
   if (!batch) return null;
   const counts = emptyCounts();
   for (const i of batch.items) counts[i.status] += 1;
-  return { ...batch, counts };
+
+  // productId is a plain string (no FK), so look the designs up to show Draft/Active.
+  const productIds = batch.items.map((i) => i.productId).filter((x): x is string => !!x);
+  const products = productIds.length
+    ? await prisma.manufacturerProduct.findMany({
+        where: { id: { in: productIds }, manufacturerId },
+        select: { id: true, designNumber: true, status: true },
+      })
+    : [];
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const items = batch.items.map((i) => ({
+    ...i,
+    designNumber: (i.productId && byId.get(i.productId)?.designNumber) || null,
+    productStatus: (i.productId && byId.get(i.productId)?.status) || null,
+  }));
+  return { ...batch, items, counts };
+}
+
+/** Put FAILED items back in the queue (one item, or every failed item in the batch). */
+export async function retryBulkItems(manufacturerId: string, batchId: string, itemId?: string) {
+  return prisma.bulkUploadItem.updateMany({
+    where: { batchId, status: 'FAILED', ...(itemId ? { id: itemId } : {}), batch: { manufacturerId } },
+    data: { status: 'QUEUED', attempts: 0, error: null, lockedAt: null },
+  });
+}
+
+/** Make every finished design of the batch Active (publish). Only drafts are touched. */
+export async function publishBulkBatch(manufacturerId: string, batchId: string) {
+  const items = await prisma.bulkUploadItem.findMany({
+    where: { batchId, status: 'DONE', productId: { not: null }, batch: { manufacturerId } },
+    select: { productId: true },
+  });
+  const ids = items.map((i) => i.productId).filter((x): x is string => !!x);
+  if (ids.length === 0) return { count: 0 };
+  return prisma.manufacturerProduct.updateMany({
+    where: { id: { in: ids }, manufacturerId, status: 'DRAFT' },
+    data: { status: 'ACTIVE' },
+  });
 }

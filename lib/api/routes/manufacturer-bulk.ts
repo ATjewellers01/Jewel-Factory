@@ -8,7 +8,8 @@ import {
   type RawRow,
   type TaxonomyLike,
 } from '@/lib/bulk-upload-rows';
-import { createBulkBatch, getBulkBatch, listBulkBatches } from '@/lib/db/bulk-upload';
+import { kickBulkWorker } from '@/lib/bulk-worker';
+import { createBulkBatch, getBulkBatch, listBulkBatches, publishBulkBatch, retryBulkItems } from '@/lib/db/bulk-upload';
 import { getManufacturerTaxonomy } from '@/lib/db/taxonomy';
 import { getPublicBaseUrl, manufacturerFolder, publicIdBelongsToManufacturer, signUpload } from '@/lib/storage';
 import { sendData, sendError } from '../envelope';
@@ -16,13 +17,15 @@ import { manufacturerGuard, type AppEnv } from '../guards';
 import { jsonValidator } from '../validation';
 
 /**
- * Bulk catalogue upload (phase 1: ingest only — items are saved QUEUED, the
- * background worker arrives in phase 2). See docs/BULK_CATALOG_UPLOAD.md.
+ * Bulk catalogue upload. Items are saved QUEUED and a background worker
+ * (lib/bulk-worker.ts) turns each into a draft design. See docs/BULK_CATALOG_UPLOAD.md.
  *
  *   POST /bulk-uploads/sign   -> presigned S3 PUT for ONE raw photo
  *   POST /bulk-uploads        -> validate every row again + create the batch
  *   GET  /bulk-uploads        -> recent batches with status counts
  *   GET  /bulk-uploads/:id    -> one batch with its items
+ *   POST /bulk-uploads/:id/retry    -> re-queue failed item(s)  { itemId? }
+ *   POST /bulk-uploads/:id/publish  -> make the batch's finished drafts Active
  */
 export const manufacturerBulkRoutes = new Hono<AppEnv>();
 manufacturerBulkRoutes.use('/bulk-uploads', manufacturerGuard);
@@ -111,6 +114,7 @@ manufacturerBulkRoutes.post('/bulk-uploads', jsonValidator(CreateBody), async (c
     skipAi: body.skipAi ?? false,
     items,
   });
+  void kickBulkWorker();
   return sendData(c, batch, 201);
 });
 
@@ -121,6 +125,21 @@ manufacturerBulkRoutes.get('/bulk-uploads', async (c) => {
 manufacturerBulkRoutes.get('/bulk-uploads/:id', async (c) => {
   const batch = await getBulkBatch(c.get('manufacturerId'), c.req.param('id'));
   if (!batch) return sendError(c, 'not_found', 'Batch not found', 404);
+  // Opening the page also nudges the worker, in case the server restarted.
+  if (batch.counts.QUEUED > 0 || batch.counts.PROCESSING > 0) void kickBulkWorker();
   return sendData(c, batch);
+});
+
+manufacturerBulkRoutes.post('/bulk-uploads/:id/retry', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { itemId?: unknown };
+  const itemId = typeof body.itemId === 'string' ? body.itemId : undefined;
+  const result = await retryBulkItems(c.get('manufacturerId'), c.req.param('id'), itemId);
+  if (result.count > 0) void kickBulkWorker();
+  return sendData(c, { retried: result.count });
+});
+
+manufacturerBulkRoutes.post('/bulk-uploads/:id/publish', async (c) => {
+  const result = await publishBulkBatch(c.get('manufacturerId'), c.req.param('id'));
+  return sendData(c, { published: result.count });
 });
 

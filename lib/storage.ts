@@ -88,6 +88,16 @@ export async function signUpload(opts: { folder: string; bucket: Bucket }): Prom
   };
 }
 
+/** Server-side upload (the bulk worker saves AI-cleaned images itself, no browser involved). */
+export async function putObject(opts: { key: string; body: Buffer; contentType: string }): Promise<{ publicId: string; secureUrl: string }> {
+  const { bucket, publicBaseUrl } = storageConfig();
+  await s3().send(
+    new PutObjectCommand({ Bucket: bucket, Key: opts.key, Body: opts.body, ContentType: opts.contentType }),
+    { abortSignal: AbortSignal.timeout(60_000) },
+  );
+  return { publicId: opts.key, secureUrl: `${publicBaseUrl}/${opts.key}` };
+}
+
 export function publicIdBelongsToManufacturer(publicId: string, manufacturerId: string): boolean {
   return publicId.startsWith(`jewelfactory/manufacturer/${manufacturerId}/`);
 }

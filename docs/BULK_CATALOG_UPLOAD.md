@@ -37,9 +37,12 @@ We use our existing **Postgres database as the queue**. Nothing new to install.
 
 ## Build plan
 1. Upload page, template, preview, save batch. **(done)**
-2. Queue + worker (with a "skip AI" test mode).
-3. Real AI cleanup, 3 at a time.
-4. Batch page polish: progress bar, Failed filter, Retry, Publish all.
+2. Queue + worker (with a "skip AI" test mode). **(done)**
+3. Real AI cleanup, 3 at a time. **(done)**
+4. Batch page: progress bar, Failed filter, Retry, Publish all. **(done)**
+
+Settings: `BULK_CONCURRENCY` (default 3) sets how many run at once.
+If AI is not configured (`AI_FEATURES_URL` empty), designs use the raw photo as is.
 
 ## Future (when we grow)
 

@@ -4,9 +4,9 @@ import { Loader2 } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
-import { useApi } from '@/hooks/use-api';
+import { apiPost, useApi } from '@/hooks/use-api';
 import type { BulkRowValue } from '@/lib/bulk-upload-rows';
 
 type Status = 'QUEUED' | 'PROCESSING' | 'DONE' | 'FAILED';
@@ -27,6 +27,8 @@ type Batch = {
     error: string | null;
     attempts: number;
     productId: string | null;
+    designNumber: string | null;
+    productStatus: 'DRAFT' | 'ACTIVE' | 'ARCHIVED' | null;
   }[];
 };
 
@@ -40,6 +42,23 @@ const BADGE: Record<Status, string> = {
 export default function BulkBatchPage() {
   const batchId = useParams().batchId as string;
   const { data, error, loading, reload } = useApi<Batch>(`/api/manufacturer/bulk-uploads/${batchId}`, '/manufacturer/login');
+  const [filter, setFilter] = useState<'ALL' | Status>('ALL');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function act(key: string, path: string, body?: unknown, done?: (r: Record<string, number>) => string) {
+    setBusy(key); setActionError(null); setNotice(null);
+    try {
+      const r = (await apiPost(`/api/manufacturer/bulk-uploads/${batchId}/${path}`, body)) as Record<string, number> | null;
+      if (done && r) setNotice(done(r));
+      await reload();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Something went wrong');
+    } finally {
+      setBusy(null);
+    }
+  }
 
   // Keep refreshing while anything is still waiting, so progress moves on its own.
   const active = !!data && (data.counts.QUEUED > 0 || data.counts.PROCESSING > 0);
@@ -54,6 +73,8 @@ export default function BulkBatchPage() {
   }
   if (error || !data) return <p className="text-sm text-red-600">{error ?? 'Batch not found'}</p>;
 
+  const drafts = data.items.filter((i) => i.status === 'DONE' && i.productStatus === 'DRAFT').length;
+  const shown = filter === 'ALL' ? data.items : data.items.filter((i) => i.status === filter);
   const finished = data.counts.DONE + data.counts.FAILED;
   const pct = data.totalItems ? Math.round((finished / data.totalItems) * 100) : 0;
 
@@ -77,12 +98,52 @@ export default function BulkBatchPage() {
         <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
           <div className="h-full bg-[#c9a84c] transition-all" style={{ width: `${pct}%` }} />
         </div>
-        {data.counts.QUEUED > 0 && (
+        {active && (
           <p className="mt-3 text-xs text-muted-foreground">
-            Your photos and details are saved safely. Background processing is the next step of this feature, so designs stay
-            <b> Queued</b> for now — nothing is lost if you close this page.
+            Processing in the background — you can close this page, nothing is lost.
           </p>
         )}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {drafts > 0 && (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => act('publish', 'publish', {}, (r) => `Published successfully — ${r.published} design(s) are now Active and live in your catalogue.`)}
+              className="rounded-md bg-[#c9a84c] px-3 py-1.5 text-xs font-semibold text-[#17120b] disabled:opacity-60"
+            >
+              {busy === 'publish' ? 'Publishing…' : `Publish all (${drafts})`}
+            </button>
+          )}
+          {data.counts.FAILED > 0 && (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => act('retry-all', 'retry', {}, (r) => `${r.retried} design(s) put back in the queue.`)}
+              className="rounded-md border px-3 py-1.5 text-xs font-medium disabled:opacity-60"
+            >
+              {busy === 'retry-all' ? 'Retrying…' : `Retry all failed (${data.counts.FAILED})`}
+            </button>
+          )}
+          <div className="ml-auto flex gap-1 text-xs">
+            {(['ALL', 'FAILED', 'DONE', 'QUEUED'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setFilter(f)}
+                className={`rounded-full border px-2.5 py-1 ${filter === f ? 'bg-foreground text-background' : 'text-muted-foreground'}`}
+              >
+                {f === 'ALL' ? 'All' : f.charAt(0) + f.slice(1).toLowerCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+        {notice && (
+          <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-800">
+            <span>✓ {notice}</span>
+            <a href="/manufacturer/catalog" className="whitespace-nowrap underline">View catalogue</a>
+          </div>
+        )}
+        {actionError && <p className="mt-2 text-xs text-red-600">{actionError}</p>}
       </section>
 
       <section className="overflow-hidden rounded-xl border bg-card">
@@ -97,7 +158,7 @@ export default function BulkBatchPage() {
             </tr>
           </thead>
           <tbody>
-            {data.items.map((i) => (
+            {shown.map((i) => (
               <tr key={i.id} className="border-t align-top">
                 <td className="px-3 py-2 text-muted-foreground">{i.rowNumber}</td>
                 <td className="px-3 py-2">
@@ -114,12 +175,27 @@ export default function BulkBatchPage() {
                 <td className="px-3 py-2">
                   <span className={`rounded-full px-2 py-0.5 font-medium ${BADGE[i.status]}`}>{i.status.toLowerCase()}</span>
                   {i.error && <p className="mt-1 text-red-600">{i.error}</p>}
-                  {i.productId && (
-                    <Link href={`/manufacturer/catalog/${i.productId}`} className="mt-1 block underline">Open design</Link>
+                  {i.productId && i.status === 'DONE' && (
+                    <Link href={`/manufacturer/catalog/${i.productId}`} className="mt-1 block underline">
+                      {i.designNumber ?? 'Open design'}{i.productStatus === 'DRAFT' ? ' · Draft' : i.productStatus === 'ACTIVE' ? ' · Active' : ''}
+                    </Link>
+                  )}
+                  {i.status === 'FAILED' && (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => act(`retry-${i.id}`, 'retry', { itemId: i.id })}
+                      className="mt-1 block underline disabled:opacity-60"
+                    >
+                      {busy === `retry-${i.id}` ? 'Retrying…' : 'Retry'}
+                    </button>
                   )}
                 </td>
               </tr>
             ))}
+            {shown.length === 0 && (
+              <tr><td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">Nothing in this filter.</td></tr>
+            )}
           </tbody>
         </table>
       </section>
