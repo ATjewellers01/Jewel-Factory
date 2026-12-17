@@ -140,7 +140,7 @@ export default function BulkBatchPage() {
         {notice && (
           <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-800">
             <span>✓ {notice}</span>
-            <a href="/manufacturer/catalog" className="whitespace-nowrap underline">View catalogue</a>
+            <Link href="/manufacturer/catalog" className="whitespace-nowrap underline">View catalogue</Link>
           </div>
         )}
         {actionError && <p className="mt-2 text-xs text-red-600">{actionError}</p>}
