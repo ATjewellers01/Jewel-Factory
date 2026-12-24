@@ -117,6 +117,7 @@ model Manufacturer {
   customOrders         CustomDesignOrder[]
   karigars             Karigar[]
   bulkUploadBatches    BulkUploadBatch[]
+  stockBroadcasts      StockBroadcast[]
   retailerCustomRequests RetailerCustomRequest[]
   taxonomyCategories     ManufacturerCategory[]
   taxonomySubCategories1 ManufacturerSubCategory1[]
@@ -187,6 +188,7 @@ model Store {
   customOrders          CustomDesignOrder[]
   retailerCustomRequests RetailerCustomRequest[]
   resetTokens           PasswordResetToken[]
+  stockBroadcastRecipients StockBroadcastRecipient[]
 
   @@index([ownerPhone]) // login-by-mobile lookup (email-less retailers)
   @@map("stores")
@@ -1206,4 +1208,56 @@ model BulkUploadItem {
   @@index([batchId, status])
   @@index([status, createdAt])
   @@map("bulk_upload_items")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// NEW-STOCK WHATSAPP BROADCAST (manufacturer -> purchase managers)
+// A broadcast is created only after the manufacturer confirms the preview. Each
+// recipient row tracks its own delivery so failures can be retried individually.
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum BroadcastRecipientStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+}
+
+model StockBroadcast {
+  id             String       @id @default(uuid())
+  manufacturerId String       @map("manufacturer_id")
+  manufacturer   Manufacturer @relation(fields: [manufacturerId], references: [id], onDelete: Cascade)
+  message        String
+  // 1-5 photos, in send order; designNumbers[i] is the caption of imageUrls[i].
+  imageUrls      String[]     @map("image_urls")
+  designNumbers  String[]     @map("design_numbers")
+  // Human label of who it was aimed at, e.g. "Gold Customer" or "3 customers".
+  audienceLabel  String?      @map("audience_label")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  recipients StockBroadcastRecipient[]
+
+  @@index([manufacturerId, createdAt])
+  @@map("stock_broadcasts")
+}
+
+model StockBroadcastRecipient {
+  id          String                   @id @default(uuid())
+  broadcastId String                   @map("broadcast_id")
+  broadcast   StockBroadcast           @relation(fields: [broadcastId], references: [id], onDelete: Cascade)
+  storeId     String                   @map("store_id")
+  store       Store                    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  // Snapshots, so the history stays readable if the retailer is edited later.
+  storeName   String                   @map("store_name")
+  phone       String?
+  status      BroadcastRecipientStatus @default(PENDING)
+  error       String?
+  attempts    Int                      @default(0)
+  waMessageId String?                  @map("wa_message_id")
+  sentAt      DateTime?                @map("sent_at")
+  updatedAt   DateTime                 @updatedAt @map("updated_at")
+
+  @@unique([broadcastId, storeId])
+  @@index([broadcastId, status])
+  @@map("stock_broadcast_recipients")
 }

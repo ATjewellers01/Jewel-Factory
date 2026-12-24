@@ -13,6 +13,7 @@ import { manufacturerKarigarRoutes } from './routes/manufacturer-karigar';
 import { manufacturerTaxonomyRoutes } from './routes/manufacturer-taxonomy';
 import { manufacturerActivityRoutes } from './routes/manufacturer-activity';
 import { manufacturerBulkRoutes } from './routes/manufacturer-bulk';
+import { manufacturerBroadcastRoutes } from './routes/manufacturer-broadcast';
 import { storeAuthRoutes } from './routes/store-auth';
 import { storePortalRoutes } from './routes/store-portal';
 import { storeCatalogRoutes } from './routes/store-catalog';
@@ -50,6 +51,7 @@ app.route('/manufacturer', manufacturerKarigarRoutes);
 app.route('/manufacturer', manufacturerTaxonomyRoutes);
 app.route('/manufacturer', manufacturerActivityRoutes);
 app.route('/manufacturer', manufacturerBulkRoutes);
+app.route('/manufacturer', manufacturerBroadcastRoutes);
 
 // Store / Retailer: auth (public) + portal + catalog/B2B + ops (all owner-only)
 app.route('/store', storeAuthRoutes);

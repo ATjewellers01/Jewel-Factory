@@ -21,7 +21,8 @@
     "backfill:set-subcategory2": "tsx prisma/backfill-set-subcategory2.ts",
     "migrate:cloudinary-to-s3": "tsx scripts/migrate_cloudinary_to_s3.ts",
     "migrate:qdrant-to-pgvector": "tsx scripts/migrate_qdrant_to_pgvector.ts",
-    "generate:pwa-assets": "tsx scripts/generate_pwa_assets.ts"
+    "generate:pwa-assets": "tsx scripts/generate_pwa_assets.ts",
+    "whatsapp:stock-templates": "tsx --env-file=.env scripts/whatsapp_create_stock_templates.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
