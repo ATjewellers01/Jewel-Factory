@@ -27,7 +27,7 @@ export type StoreManagerProduct = {
   images: { secureUrl: string; isPrimary: boolean }[];
 };
 
-type ZoomState = { images: string[]; index: number };
+type ZoomState = { images: string[]; index: number; portrait?: boolean; boxSize?: { width: number; height: number } };
 
 export function StoreManagerProductDetailModal({
   product,
@@ -196,6 +196,8 @@ export function StoreManagerProductDetailModal({
         <ImageZoomViewer
           images={zoom.images}
           index={zoom.index}
+          portrait={zoom.portrait}
+          boxSize={zoom.boxSize}
           onIndexChange={(index) => setZoom({ ...zoom, index })}
           onClose={() => setZoom(null)}
         />
@@ -219,11 +221,24 @@ function ProductBlock({
 }) {
   const [imageIndex, setImageIndex] = useState(0);
   const selectedImage = product.images[imageIndex] ?? product.images[0];
+  // Measured (not recomputed/guessed) so the zoom viewer can render at the
+  // exact same on-screen size as this photo box, pixel for pixel.
+  const photoBoxRef = useRef<HTMLDivElement>(null);
   // Studded (non-Set categories) and every Set-specific Sub-category 2 value
   // (Antique/Handmade/Casting/Turkish/Temple Set) both store Gross/Net Weight
   // instead of a single Weight — detect via the data itself rather than
   // duplicating ProductForm's Set-options list here.
   const studded = Boolean(product.grossWeightGrams || product.netWeightGrams);
+  // Set designs (Long/Choker/etc.) are wide, horizontally-spread pieces — a
+  // square zoom box crops their left/right edges. Keep the card's own
+  // rectangular (3:4) framing in the zoom view for this category only.
+  const isSet = product.category === 'Set';
+  // Long Set necklaces run especially long top-to-bottom — the measured
+  // gallery box (same size as before tapping) still looked a bit short for
+  // them specifically, so the zoomed view gets extra height for this one
+  // sub-category only. Capped by max-height:100% in ImageZoomViewer, so it
+  // never overflows the screen even where there isn't this much room.
+  const isLongSet = isSet && product.subCategory === 'Long Set';
   const formattedWeight = formatWeight(product.weightGrams);
   const formattedGross = formatWeight(product.grossWeightGrams ?? null);
   const formattedNet = formatWeight(product.netWeightGrams ?? null);
@@ -249,7 +264,15 @@ function ProductBlock({
     { label: 'Type', value: product.subCategory2 },
   ].filter((row): row is { label: string; value: string } => Boolean(row.value && row.value.trim()));
 
-  const openZoom = () => onZoom({ images: product.images.map((image) => image.secureUrl), index: Math.max(0, product.images.indexOf(selectedImage!)) });
+  const openZoom = () => {
+    const rect = photoBoxRef.current?.getBoundingClientRect();
+    onZoom({
+      images: product.images.map((image) => image.secureUrl),
+      index: Math.max(0, product.images.indexOf(selectedImage!)),
+      portrait: isSet,
+      boxSize: isSet && rect ? { width: rect.width, height: rect.height * (isLongSet ? 1.2 : 1) } : undefined,
+    });
+  };
 
   return (
     <article className="flex flex-1 flex-col bg-[#fdfcf9] sm:grid sm:h-full sm:min-h-0 sm:grid-cols-2 md:grid-cols-[1.15fr_0.85fr]">
@@ -261,10 +284,11 @@ function ProductBlock({
             back to a screen-width square. object-contain everywhere, so the
             design is never cropped. */}
         <div
-          className="flex h-[min(100vw,65dvh)] items-center justify-center supports-[height:1cqh]:h-[max(16rem,calc(100cqh-var(--jf-photo-reserve)))] sm:h-auto sm:min-h-0 sm:flex-1 sm:supports-[height:1cqh]:h-auto"
+          className={`flex items-center justify-center supports-[height:1cqh]:h-[max(16rem,calc(100cqh-var(--jf-photo-reserve)))] sm:h-auto sm:min-h-0 sm:flex-1 sm:supports-[height:1cqh]:h-auto ${isSet ? 'h-[min(133vw,65dvh)]' : 'h-[min(100vw,65dvh)]'}`}
           style={{ '--jf-photo-reserve': `${5 + (product.hasTryon ? 7.5 : 4.125) + (product.images.length > 1 ? 3.75 : 0)}rem` } as CSSProperties}
         >
-          <div className="relative h-full w-full overflow-hidden sm:aspect-square sm:w-auto sm:max-w-full sm:rounded-[1.1rem]">
+          <div ref={photoBoxRef} className={`relative h-full w-full overflow-hidden sm:w-auto sm:max-w-full sm:rounded-[1.1rem] ${isSet ? 'sm:aspect-[3/4]' : 'sm:aspect-square'}`}>
+
             {selectedImage ? (
               <button type="button" onClick={openZoom} aria-label="Open zoom view" className="group absolute inset-0 cursor-zoom-in">
                 <Image src={selectedImage.secureUrl} alt={product.designNumber} fill sizes="(min-width: 640px) 560px, 100vw" className="object-contain transition duration-500 group-hover:scale-[1.015]" />
@@ -351,11 +375,21 @@ const DOUBLE_TAP_SCALE = 2.5;
 function ImageZoomViewer({
   images,
   index,
+  portrait,
+  boxSize,
   onIndexChange,
   onClose,
 }: {
   images: string[];
   index: number;
+  // Set designs (wide, horizontally-spread pieces): kept for the fallback
+  // sizing below, used only if boxSize wasn't measurable.
+  portrait?: boolean;
+  // The photo box's own measured on-screen size (ProductBlock's photoBoxRef,
+  // getBoundingClientRect() at the moment "Tap to zoom" was pressed) — used
+  // as-is so the zoomed view is pixel-identical to what was already visible,
+  // never bigger/smaller/reshaped by an independent formula.
+  boxSize?: { width: number; height: number };
   onIndexChange: (index: number) => void;
   onClose: () => void;
 }) {
@@ -502,10 +536,22 @@ function ImageZoomViewer({
         <button type="button" onClick={onClose} aria-label="Close zoom view" className={iconButton}><X className="h-5 w-5" /></button>
       </div>
 
-      <div className="relative min-h-0 flex-1 px-2 sm:px-16">
+      <div
+        // boxSize (the common, measured case): just center whatever exact
+        // pixel box we measured — no formula, so it can't drift from it.
+        // Fallback (boxSize unavailable): the old dvh-based approximation,
+        // kept only so a Set design still looks reasonable if the ref
+        // somehow wasn't mounted when "Tap to zoom" was pressed.
+        className={`relative min-h-0 px-2 sm:px-16 ${boxSize ? 'flex-1 flex items-center justify-center' : portrait ? 'flex h-[max(14rem,calc(100dvh-var(--jf-zoom-reserve)))] items-center justify-center sm:h-auto sm:flex-1' : 'flex-1'}`}
+        style={!boxSize && portrait ? { '--jf-zoom-reserve': 'calc(max(0.75rem,env(safe-area-inset-top)) + max(1rem,env(safe-area-inset-bottom)) + 9.5rem)' } as CSSProperties : undefined}
+      >
         <div
           ref={stageRef}
-          className={`relative h-full w-full touch-none select-none overflow-hidden ${zoomed ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'}`}
+          // Same box-sizing pattern as ProductBlock's own pre-tap gallery photo:
+          // h-full/w-full by default, with width alone becoming aspect-driven
+          // on desktop — the OUTER wrapper above supplies the actual height.
+          className={`relative touch-none select-none overflow-hidden ${boxSize ? '' : portrait ? 'h-full w-full sm:w-auto sm:max-w-full sm:aspect-[3/4]' : 'h-full w-full'} ${zoomed ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'}`}
+          style={boxSize ? { width: boxSize.width, height: boxSize.height, maxWidth: '100%', maxHeight: '100%' } : undefined}
           onClick={(event) => event.stopPropagation()}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
