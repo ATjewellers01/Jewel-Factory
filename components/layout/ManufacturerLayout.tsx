@@ -9,6 +9,7 @@ import {
   ClipboardCheck,
   BarChart3,
   Activity,
+  Megaphone,
 } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -26,6 +27,7 @@ const NAV = [
   { label: 'Customised Orders', href: '/manufacturer/custom-designs', icon: PencilLine, section: 'Catalogue & orders' },
   { label: 'Customers', href: '/manufacturer/stores', icon: StoreIcon, section: 'Customer network' },
   { label: 'Customer Registrations', href: '/manufacturer/store-registrations', icon: ClipboardCheck, section: 'Customer network' },
+  { label: 'Stock Broadcast', href: '/manufacturer/broadcast', icon: Megaphone, section: 'Customer network' },
   { label: 'Customer Activity', href: '/manufacturer/customer-activity', icon: Activity, section: 'Customer activity' },
 ];
 

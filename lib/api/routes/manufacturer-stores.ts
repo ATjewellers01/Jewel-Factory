@@ -19,6 +19,7 @@ import {
 } from '@/lib/db/stores';
 import { getServerEnv } from '@/lib/env';
 import { sendEmail, storeApprovedEmail } from '@/lib/email';
+import { sendAccountApprovedWhatsApp } from '@/lib/whatsapp';
 import { sendData, sendError } from '../envelope';
 import { manufacturerGuard, type AppEnv } from '../guards';
 
@@ -54,6 +55,13 @@ manufacturerStoreRoutes.post('/store-registrations/:id/approve', async (c) => {
       console.warn('[approve] store-approved email failed:', e),
     );
   }
+
+  // WhatsApp approval notice — independent of email, so mobile-only retailers get
+  // it too. sendTemplate never throws; fire-and-forget like the email above.
+  void sendAccountApprovedWhatsApp({
+    to: result.ownerPhone ?? result.phone,
+    name: result.ownerName ?? result.name,
+  });
 
   return sendData(c, result);
 });

@@ -53,6 +53,13 @@ const ServerEnvSchema = z.object({
   WHATSAPP_API_VERSION: z.string().default('v21.0'),
   WHATSAPP_TEMPLATE_ORDER_APPROVED: z.string().default('jf_order_approved_2'),
   WHATSAPP_TEMPLATE_ORDER_PLACED: z.string().default('jf_order_placed'),
+  // Account-approved notice sent when a manufacturer approves a registration.
+  // Body: {{1}} person name only (Meta rejects login details in Utility templates).
+  WHATSAPP_TEMPLATE_ACCOUNT_APPROVED: z.string().default('jf_account_approved_v4'),
+  // New-stock broadcast templates are named `<prefix>_<n>` where n = photo count
+  // (1 = single image header, 2-5 = media carousel; Meta fixes the card count
+  // per template). Create them with `pnpm whatsapp:stock-templates`.
+  WHATSAPP_TEMPLATE_NEW_STOCK_PREFIX: z.string().default('jf_new_stock'),
   WHATSAPP_TEMPLATE_LANGUAGE: z.string().default('en_US'),
   // Attach the order PDF to the order-placed message. Needs a Document-header
   // template; leave false until WHATSAPP_TEMPLATE_ORDER_PLACED points at one,

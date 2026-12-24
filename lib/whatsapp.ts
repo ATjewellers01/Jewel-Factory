@@ -156,6 +156,19 @@ export function sendOrderApprovedWhatsApp(opts: {
   });
 }
 
+/** jf_account_approved_v4 — {{1}} person name. Login details are NOT in the template. */
+export function sendAccountApprovedWhatsApp(opts: {
+  to: string | null | undefined;
+  name: string;
+}): Promise<boolean> {
+  return sendTemplate({
+    label: 'account-approved',
+    to: opts.to,
+    template: getServerEnv().WHATSAPP_TEMPLATE_ACCOUNT_APPROVED,
+    bodyParams: [opts.name],
+  });
+}
+
 /**
  * jf_order_placed — {{1}} name, {{2}} order no., {{3}} designs,
  * {{4}} total qty, {{5}} expected delivery. The order PDF rides in a document
@@ -179,4 +192,81 @@ export function sendOrderPlacedWhatsApp(opts: {
     bodyParams: [opts.name, opts.orderNumber, opts.designs, opts.totalQuantity, opts.expectedDelivery],
     document: opts.pdf ? { pdf: opts.pdf, filename: `${opts.orderNumber}.pdf` } : undefined,
   });
+}
+
+export type StockBroadcastImage = { url: string; designNumber: string };
+export type BroadcastSendResult = { ok: true; messageId: string | null } | { ok: false; error: string };
+
+export const MAX_BROADCAST_IMAGES = 5;
+
+/** Template for n photos: `<prefix>_1` (single header) or `<prefix>_2`..`_5` (carousel). */
+export function stockTemplateName(imageCount: number): string {
+  return `${getServerEnv().WHATSAPP_TEMPLATE_NEW_STOCK_PREFIX}_${imageCount}`;
+}
+
+/**
+ * New-stock broadcast — one marketing template message per recipient.
+ * Body: {{1}} retailer name, {{2}} manufacturer's collection message.
+ * 1 photo  -> image header; 2-5 photos -> media carousel, each card captioned
+ * with its design number ({{1}} in the card body). Meta requires the card count
+ * to equal the template's, hence one template per count.
+ *
+ * Unlike sendTemplate this reports the failure reason and Meta's message id,
+ * because the broadcast UI shows per-recipient Sent/Failed and offers retry.
+ * Still never throws.
+ */
+export async function sendStockBroadcastWhatsApp(opts: {
+  to: string | null | undefined;
+  name: string;
+  message: string;
+  images: StockBroadcastImage[];
+}): Promise<BroadcastSendResult> {
+  try {
+    const cfg = getConfig();
+    if (!cfg) return { ok: false, error: 'WhatsApp is not configured on the server.' };
+    const count = opts.images.length;
+    if (count < 1 || count > MAX_BROADCAST_IMAGES) return { ok: false, error: 'Select 1 to 5 photos.' };
+    const to = resolveRecipient(opts.to);
+    if (!to) return { ok: false, error: 'No valid WhatsApp mobile number on file.' };
+
+    const body = {
+      type: 'body',
+      parameters: [cleanParam(opts.name), cleanParam(opts.message)].map((text) => ({ type: 'text', text })),
+    };
+    const components: unknown[] =
+      count === 1
+        ? [{ type: 'header', parameters: [{ type: 'image', image: { link: opts.images[0].url } }] }, body]
+        : [
+            body,
+            {
+              type: 'carousel',
+              cards: opts.images.map((img, i) => ({
+                card_index: i,
+                components: [
+                  { type: 'header', parameters: [{ type: 'image', image: { link: img.url } }] },
+                  { type: 'body', parameters: [{ type: 'text', text: cleanParam(img.designNumber) }] },
+                  // Every carousel card has an "Interested" quick-reply button (Meta requires a button).
+                  { type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: `interested:${cleanParam(img.designNumber)}` }] },
+                ],
+              })),
+            },
+          ];
+
+    const json = (await graphRequest(cfg, `${cfg.phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to,
+        type: 'template',
+        template: { name: stockTemplateName(count), language: { code: cfg.language }, components },
+      }),
+    })) as { messages?: Array<{ id?: string }> };
+    console.info(`[whatsapp] sent stock-broadcast (${count} photo) to ${mask(to)}`);
+    return { ok: true, messageId: json.messages?.[0]?.id ?? null };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    console.warn(`[whatsapp] send FAILED (stock-broadcast): ${error}`);
+    return { ok: false, error: error.slice(0, 300) };
+  }
 }
