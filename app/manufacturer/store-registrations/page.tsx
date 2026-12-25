@@ -4,6 +4,7 @@ import { Loader2, ClipboardCheck, CheckCircle2, XCircle, PauseCircle, RotateCcw 
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useApi, apiPost } from '@/hooks/use-api';
 
 type RegistrationStatus = 'PENDING' | 'ON_HOLD';
@@ -24,10 +25,17 @@ export default function StoreRegistrationsPage() {
   // Toggle between the two buckets — only one list renders at a time.
   const [view, setView] = useState<RegistrationStatus>('PENDING');
 
+  // Name of the customer just approved; drives the success popup.
+  const [approved, setApproved] = useState<string | null>(null);
+
   async function act(id: string, action: Action) {
     if (action === 'reject' && !confirm('Reject this store registration?')) return;
     setBusy(id + action);
-    try { await apiPost(`/api/manufacturer/store-registrations/${id}/${action}`); void reload(); }
+    try {
+      await apiPost(`/api/manufacturer/store-registrations/${id}/${action}`);
+      if (action === 'approve') setApproved(data?.find((s) => s.id === id)?.name ?? 'Customer');
+      void reload();
+    }
     catch (e) { alert(e instanceof Error ? e.message : 'Failed'); } finally { setBusy(null); }
   }
 
@@ -109,6 +117,17 @@ export default function StoreRegistrationsPage() {
           ))}
         </div>
       )}
+
+      <Dialog open={approved !== null} onOpenChange={(open) => !open && setApproved(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="items-center text-center sm:text-center">
+            <CheckCircle2 className="h-12 w-12 text-emerald-600" />
+            <DialogTitle>Approved successfully</DialogTitle>
+            <DialogDescription>{approved} has been approved and can now sign in.</DialogDescription>
+          </DialogHeader>
+          <Button onClick={() => setApproved(null)} className="metal-sheen text-[#17120b] font-semibold">OK</Button>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
