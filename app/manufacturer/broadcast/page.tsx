@@ -1,11 +1,13 @@
 'use client';
 
-import { AlertTriangle, ArrowLeft, Check, Loader2, RefreshCw, Send } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowLeft, Check, CheckCircle2, ChevronDown, Loader2, RefreshCw, Search, Send, X } from 'lucide-react';
 import Image from 'next/image';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { apiPost, useApi } from '@/hooks/use-api';
 
 type Product = { id: string; designNumber: string; category: string | null; imageUrl: string | null };
@@ -42,6 +44,10 @@ export default function BroadcastPage() {
   const [sending, setSending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  // Broadcast just confirmed; drives the result popup.
+  const [resultId, setResultId] = useState<string | null>(null);
+
+  const detailsRef = useRef<HTMLDivElement>(null);
 
   const max = options?.maxImages ?? 5;
   const audience = useMemo(() => options?.audience ?? [], [options]);
@@ -69,6 +75,8 @@ export default function BroadcastPage() {
     });
   }
 
+  const goToDetails = () => detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
   function toPreview() {
     if (picked.length === 0) return setFormError('Select 1 to 5 photos.');
     if (sendable.length === 0) return setFormError('Select at least one customer with a valid mobile number.');
@@ -95,6 +103,7 @@ export default function BroadcastPage() {
       setMessage('');
       setStep('compose');
       setOpenId(res.id);
+      setResultId(res.id);
       history.reload();
     } catch (e) {
       setFormError(e instanceof Error ? e.message : 'Could not send.');
@@ -123,7 +132,14 @@ export default function BroadcastPage() {
         <div className="space-y-6">
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold">1. Photos <span className="font-normal text-muted-foreground">({picked.length}/{max} selected)</span></h2>
+              <div className="flex flex-wrap items-center gap-3">
+                <h2 className="text-sm font-semibold">1. Photos <span className="font-normal text-muted-foreground">({picked.length}/{max} selected)</span></h2>
+                {picked.length > 0 && (
+                  <Button type="button" size="sm" onClick={goToDetails} className="gap-1.5">
+                    Next: choose customers <ArrowDown className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+              </div>
               <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setQuery(search.trim()); }}>
                 <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search design no." className="h-8 w-44" />
                 <Button type="submit" size="sm" variant="outline">Search</Button>
@@ -147,8 +163,20 @@ export default function BroadcastPage() {
                 })}
               </div>
             )}
+            {picked.length > 0 && (
+              <div className="sticky bottom-3 z-10 flex items-center justify-between gap-3 rounded-xl border bg-card p-3 shadow-lg">
+                <p className="text-sm">
+                  <b>{picked.length}/{max}</b> photo{picked.length > 1 ? 's' : ''} selected
+                  <span className="hidden text-muted-foreground sm:inline"> · next, choose customers and write a message</span>
+                </p>
+                <Button type="button" onClick={goToDetails} className="shrink-0 gap-2">
+                  Next <ArrowDown className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
           </section>
 
+          <div ref={detailsRef} className="scroll-mt-24 space-y-6 rounded-xl border bg-card p-4 sm:p-5">
           <section className="space-y-3">
             <h2 className="text-sm font-semibold">2. Customers <span className="font-normal text-muted-foreground">({sendable.length} selected)</span></h2>
             {options.badgeLabels.length > 0 && (
@@ -165,17 +193,7 @@ export default function BroadcastPage() {
                 })}
               </div>
             )}
-            <div className="max-h-72 divide-y overflow-y-auto rounded-lg border">
-              {audience.map((a) => (
-                <label key={a.id} className={`flex items-center gap-3 px-3 py-2 text-sm ${a.canSend ? 'cursor-pointer hover:bg-muted/40' : 'opacity-50'}`}>
-                  <input type="checkbox" checked={storeIds.has(a.id)} disabled={!a.canSend} onChange={() => toggleStore(a.id)} />
-                  <span className="min-w-0 flex-1 truncate">{a.name}{a.city ? <span className="text-muted-foreground"> · {a.city}</span> : null}</span>
-                  {a.badgeLabel && <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{a.badgeLabel}</span>}
-                  <span className="text-xs text-muted-foreground">{a.canSend ? a.phoneHint : 'No valid number'}</span>
-                </label>
-              ))}
-              {audience.length === 0 && <p className="p-3 text-sm text-muted-foreground">No approved customers yet.</p>}
-            </div>
+            <CustomerPicker audience={audience} selected={storeIds} onToggle={toggleStore} onChange={setStoreIds} />
           </section>
 
           <section className="space-y-2">
@@ -188,6 +206,7 @@ export default function BroadcastPage() {
 
           {formError && <p className="text-sm text-red-600">{formError}</p>}
           <Button onClick={toPreview} disabled={!options.configured} className="gap-2"><Send className="h-4 w-4" /> Preview</Button>
+          </div>
         </div>
       ) : (
         <div className="space-y-5">
@@ -231,6 +250,120 @@ export default function BroadcastPage() {
           <BroadcastCard key={b.id} row={b} open={openId === b.id} onToggle={() => setOpenId(openId === b.id ? null : b.id)} onChanged={history.reload} />
         ))}
       </section>
+
+      {resultId && <SendResultDialog id={resultId} onClose={() => { setResultId(null); history.reload(); }} />}
+    </div>
+  );
+}
+
+/** Waits for the background send to finish, then says how it went. */
+function SendResultDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const [recipients, setRecipients] = useState<Recipient[] | null>(null);
+  const done = !!recipients && recipients.every((r) => r.status === 'SENT' || r.status === 'FAILED');
+  const sent = recipients?.filter((r) => r.status === 'SENT').length ?? 0;
+  const failed = recipients?.filter((r) => r.status === 'FAILED').length ?? 0;
+
+  useEffect(() => {
+    if (done) return;
+    const load = async () => {
+      const res = await fetch(`/api/manufacturer/broadcasts/${id}`, { cache: 'no-store', credentials: 'same-origin' }).catch(() => null);
+      const json = (await res?.json().catch(() => null)) as { data?: BroadcastDetail } | null;
+      if (json?.data) setRecipients(json.data.recipients);
+    };
+    void load();
+    const t = setInterval(() => void load(), 2000);
+    return () => clearInterval(t);
+  }, [id, done]);
+
+  const title = !done ? 'Sending…' : failed === 0 ? 'Message sent successfully' : sent === 0 ? 'Message not sent' : 'Sent with some failures';
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader className="items-center text-center sm:text-center">
+          {!done ? <Loader2 className="h-12 w-12 animate-spin text-[#c9a84c]" />
+            : failed === 0 ? <CheckCircle2 className="h-12 w-12 text-emerald-600" />
+            : <AlertTriangle className="h-12 w-12 text-amber-600" />}
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            {!done ? 'Please wait while WhatsApp accepts your message.'
+              : `Sent to ${sent} customer${sent === 1 ? '' : 's'}${failed ? `, failed for ${failed}. See the list below for the reason.` : '.'}`}
+          </DialogDescription>
+        </DialogHeader>
+        <Button onClick={onClose} className="metal-sheen text-[#17120b] font-semibold">OK</Button>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Searchable multi-select dropdown; selected customers show as removable chips. */
+function CustomerPicker({ audience, selected, onToggle, onChange }: {
+  audience: Customer[];
+  selected: Set<string>;
+  onToggle: (id: string) => void;
+  onChange: (next: Set<string>) => void;
+}) {
+  const [term, setTerm] = useState('');
+  const chosen = audience.filter((a) => selected.has(a.id));
+  const q = term.trim().toLowerCase();
+  const matches = q
+    ? audience.filter((a) => [a.name, a.ownerName, a.city, a.badgeLabel, a.phoneHint].some((v) => v?.toLowerCase().includes(q)))
+    : audience;
+  const selectable = matches.filter((a) => a.canSend);
+  const allShownSelected = selectable.length > 0 && selectable.every((a) => selected.has(a.id));
+
+  function toggleShown() {
+    const next = new Set(selected);
+    selectable.forEach((a) => (allShownSelected ? next.delete(a.id) : next.add(a.id)));
+    onChange(next);
+  }
+
+  return (
+    <div className="space-y-2">
+      <Popover onOpenChange={(open) => !open && setTerm('')}>
+        <PopoverTrigger asChild>
+          <button type="button" className="flex w-full items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2.5 text-left text-sm">
+            <span className={chosen.length ? '' : 'text-muted-foreground'}>
+              {chosen.length ? `${chosen.length} customer${chosen.length > 1 ? 's' : ''} selected` : 'Select customers'}
+            </span>
+            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-0">
+          <div className="relative border-b p-2">
+            <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search name, city or last 4 digits" className="h-9 pl-8" />
+          </div>
+          {selectable.length > 0 && (
+            <label className="flex cursor-pointer items-center gap-3 border-b px-3 py-2 text-sm font-medium hover:bg-muted/40">
+              <input type="checkbox" checked={allShownSelected} onChange={toggleShown} />
+              Select all{q ? ' search results' : ''} ({selectable.length})
+            </label>
+          )}
+          <div className="max-h-60 divide-y overflow-y-auto">
+            {matches.map((a) => (
+              <label key={a.id} className={`flex items-center gap-3 px-3 py-2 text-sm ${a.canSend ? 'cursor-pointer hover:bg-muted/40' : 'opacity-50'}`}>
+                <input type="checkbox" checked={selected.has(a.id)} disabled={!a.canSend} onChange={() => onToggle(a.id)} />
+                <span className="min-w-0 flex-1 truncate">{a.name}{a.city ? <span className="text-muted-foreground"> · {a.city}</span> : null}</span>
+                {a.badgeLabel && <span className="rounded bg-muted px-1.5 py-0.5 text-[11px]">{a.badgeLabel}</span>}
+                <span className="shrink-0 text-xs text-muted-foreground">{a.canSend ? a.phoneHint : 'No valid number'}</span>
+              </label>
+            ))}
+            {matches.length === 0 && <p className="p-3 text-sm text-muted-foreground">{audience.length === 0 ? 'No approved customers yet.' : 'No customer found.'}</p>}
+          </div>
+        </PopoverContent>
+      </Popover>
+      {chosen.length > 0 && (
+        <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+          {chosen.map((a) => (
+            <span key={a.id} className="inline-flex items-center gap-1 rounded-full bg-[#c9a84c]/15 py-1 pl-3 pr-1.5 text-xs">
+              {a.name}
+              <button type="button" onClick={() => onToggle(a.id)} aria-label={`Remove ${a.name}`} className="rounded-full p-0.5 hover:bg-black/10">
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
